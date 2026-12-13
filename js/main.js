@@ -58,6 +58,9 @@ function startHost() {
       const url = location.origin + location.pathname + '?room=' + code;
       $('roomCode').textContent = code;
       $('joinLink').textContent = url; $('joinLink').href = url;
+      joinUrl = url;
+      $('roomCode2').textContent = code;
+      $('siteUrl').textContent = (location.host + location.pathname).replace(/\/$/, '');
       const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
       $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
     },
@@ -193,6 +196,18 @@ const slotBtns = SLOTS.map((s, i) => {
 });
 
 // panel
+let joinUrl = '';
+async function copyLink() {
+  try { await navigator.clipboard.writeText(joinUrl); }
+  catch (e) { prompt('Copy this link:', joinUrl); return; }
+  $('copyBtn').textContent = 'Copied!';
+  setTimeout(() => { $('copyBtn').textContent = 'Copy link'; }, 1500);
+}
+$('copyBtn').onclick = copyLink;
+$('shareBtn').hidden = !navigator.share;
+$('shareBtn').onclick = () => {
+  navigator.share({ title: 'Touch Defence Trainer', text: 'Join my touch defence game', url: joinUrl }).catch(() => {});
+};
 function openPanel() { $('panel').hidden = false; }
 $('menuBtn').onclick = openPanel;
 $('closePanel').onclick = () => { $('panel').hidden = true; };

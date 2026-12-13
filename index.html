@@ -53,8 +53,13 @@
     <h2>Game <span id="roomCode"></span></h2>
     <div id="inviteBox">
       <div id="qr"></div>
-      <p class="small">Scan to join, or open this link and enter the code:</p>
+      <p class="small">Scan to join, or send the link:</p>
+      <div class="row">
+        <button id="shareBtn" class="primary">Share invite link</button>
+        <button id="copyBtn">Copy link</button>
+      </div>
       <p class="small"><a id="joinLink"></a></p>
+      <p class="small">No link? Open <b id="siteUrl"></b>, type code <b id="roomCode2"></b> and press Join game.</p>
       <p id="netMsg" class="msg"></p>
     </div>
     <div id="hostControls">
