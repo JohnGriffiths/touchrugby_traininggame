@@ -49,6 +49,7 @@ export function createGame() {
     att: LANES.map(x => ({ x, y: 37 })),
     ball: { holder: 0, to: -1, p: 0, fx: 0, fy: 0, d0: 1, x: 25, y: 35 },
     roller: 0, half: -1, halfHas: false, holdT: 0, passes: 0,
+    piston: 0,
     pattern: { open: 'pistons', tryline: 'cornershut' },
     start: 'restart',           // 'restart' (tap near halfway) | 'tryline' (rollball 6 m out)
     score: { sets: 0, tries: 0, pens: 0 },
@@ -62,6 +63,7 @@ function event(g, text, kind) { g.ev = { id: g.ev.id + 1, text, kind }; }
 
 export function newSet(g) {
   g.touch = 0;
+  g.piston = Math.random() < 0.5 ? 0 : 1;
   const tl = g.start === 'tryline';
   const mark = tl ? { x: 12 + Math.random() * 26, y: 5 + Math.random() * 2 }
     : { x: 15 + Math.random() * 20, y: 28 + Math.random() * 7 };
@@ -130,15 +132,20 @@ export function activePattern(g) {
 // under the selected pattern. Drives the AI defenders, and the hint ring and
 // role prompt shown to human players.
 //
-//  pistons     - one defender goes UP to make the touch while the rest HOLD on
-//                the onside line; the toucher then drops back and the next
-//                defender is already set to go up. Up, back, up, back.
+//  pistons     - the four central defenders work as two mid + link pairs
+//                (LL + RM, LM + RL). One pair goes UP together to make the
+//                touch while the other pair and the wings HOLD on the onside
+//                line; after the touch the pairs swap. Up, back, up, back.
 //  flat line   - everyone moves up together a few metres off the onside line.
 //  corner/shut - on the try line: the defender beside the ruck on the side the
 //                ball goes is the CORNER and shoots off the line at the
 //                receiver; everyone else SHUTs - squeezes in towards the ball
 //                and stays on the line.
 //  hold line   - on the try line: stay on the line, nearest makes the touch.
+export const PISTON_PAIRS = [[1, 3], [2, 4]];
+const pistonsOn = g => g.offY !== 0 && g.pattern.open === 'pistons';
+export const pistonPair = g => pistonsOn(g) ? PISTON_PAIRS[g.piston] : [];
+
 function coach(g) {
   const f = focus(g);
   const [zone, pat] = activePattern(g);
@@ -153,12 +160,15 @@ function coach(g) {
   const lineY = g.offY === 0 ? 0 : g.offY - 0.2;
   const play = g.phase === 'play';
   let nearest = -1, best = 1e9, corner = -1, cbest = 1e9;
+  const ahead = d => d.onside && d.y <= f.y + 0.5;   // still goal-side of the ball
+  let nearestAhead = -1, abest = 1e9;
   if (play) {
     const side = Math.sign(f.x - g.mark.x);
     g.def.forEach((d, i) => {
       if (!d.onside) return;
       const dd = dist(d, f);
       if (dd < best) { best = dd; nearest = i; }
+      if (ahead(d) && dd < abest) { abest = dd; nearestAhead = i; }
       const off = (xs[i] - g.mark.x) * side;
       if (side && off > 0.5 && off < cbest) { cbest = off; corner = i; }
     });
@@ -166,17 +176,29 @@ function coach(g) {
   }
   g.def.forEach((d, i) => {
     d.hx = xs[i]; d.hy = lineY;
-    if (!play) { d.role = d.onside ? 'set' : 'back'; return; }
+    if (!play) { d.role = !d.onside ? 'back' : pistonPair(g).includes(i) ? 'next' : 'set'; return; }
     if (!d.onside) { d.role = 'back'; return; }
     const dd = dist(d, f);
-    const attack = () => { d.hx = f.x; d.hy = Math.max(0, f.y - 0.3); };
+    // run to where the carrier is going, not where they are
+    const attack = () => { d.hx = f.x; d.hy = Math.max(0, f.y - 0.3 - Math.min(6, Math.abs(f.x - d.x) * 0.9)); };
     const cover = lead => { d.hy = Math.max(0, Math.min(lineY + lead, f.y - 1.5)); };
     if (shut) {
       if (!g.halfHas && (i === corner || dd < 2.5)) { d.role = 'corner'; attack(); }
       else { d.role = 'shut'; cover(0); }
     } else if (zone === 'open' && pat === 'pistons') {
-      if (i === nearest || dd < 2.5) { d.role = 'up'; attack(); }
-      else { d.role = 'hold'; cover(0); }
+      const pair = PISTON_PAIRS[g.piston];
+      if (pair.includes(i)) {
+        // the pair goes up together: the nearer one takes the ball carrier,
+        // the partner comes up level alongside
+        const mate = g.def[pair[0] === i ? pair[1] : pair[0]];
+        d.role = 'up';
+        if (dd < 2.5 || !mate.onside || dd <= dist(mate, f)) attack();
+        else d.hy = Math.max(0, f.y - 0.8);
+      } else if (dd < 3 || (i === nearestAhead && dd < 7 && pair.every(k => !ahead(g.def[k]) || dist(g.def[k], f) > dd))) {
+        // the ball has come to me and the pair can't get there first
+        d.role = 'touch'; attack();
+      }
+      else { d.role = 'hold'; cover(0); d.hx += clamp(f.x - d.hx, -4, 4) * 0.5; }   // pinch in behind the pair
     } else {
       if ((i === nearest && dd < 7) || dd < 3) { d.role = 'up'; attack(); }
       else { d.role = 'line'; cover(zone === 'open' ? 3 : 1); }
@@ -255,6 +277,7 @@ function touchMade(g, d, c) {
     return;
   }
   event(g, `Touch ${g.touch} - ${d.slot}`, 'info');
+  g.piston ^= 1;                                 // other pair is up next
   g.roller = c;
   beginRestart(g, me, 'roll', 1.5);
 }
@@ -271,7 +294,7 @@ export function step(g, realDt) {
     d.x = clamp(d.x, 0, W); d.y = clamp(d.y, -INGOAL, L);
     if (d.human) {
       d.playT += dt;
-      if (Math.hypot(d.x - d.hx, d.y - d.hy) < 3.5) d.posT += dt;
+      if (Math.hypot(d.x - d.hx, d.y - d.hy) < 5) d.posT += dt;
     }
   }
 
@@ -362,6 +385,6 @@ export function snapshot(g) {
     sc: [g.score.sets, g.score.tries, g.score.pens],
     ev: [g.ev.id, g.ev.text, g.ev.kind],
     sp: g.speed, pa: g.paused ? 1 : 0,
-    r: g.def.map(d => d.role), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start],
+    r: g.def.map(d => d.role), pp: pistonPair(g), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start],
   };
 }

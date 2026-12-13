@@ -9,6 +9,7 @@ let role = null;              // 'host' | 'client'
 let mySlot = -1;
 let view = null;              // snapshot currently being drawn
 let showHints = true;
+let showPistons = true;
 let myTarget = null;          // where I last tapped (instant feedback)
 let lastEvId = 0;
 let bannerTimer = 0;
@@ -213,6 +214,7 @@ $('menuBtn').onclick = openPanel;
 $('closePanel').onclick = () => { $('panel').hidden = true; };
 $('panel').onclick = e => { if (e.target === $('panel')) $('panel').hidden = true; };
 $('hints').onchange = e => { showHints = e.target.checked; };
+$('showPistons').onchange = e => { showPistons = e.target.checked; };
 $('pauseBtn').onclick = () => {
   game.paused = !game.paused;
   if (!game.paused) $('panel').hidden = true;
@@ -252,14 +254,15 @@ function updateHud(v) {
     else {
       const on = v.d[mySlot][2], dist = v.kind === 'tap' ? 10 : 7;
       if (v.ph === 'rollball') {
-        if (on) { text = 'HOLD the line - wait for the ball'; cls = 'hold'; }
+        if (on) { text = v.r[mySlot] === 'next' ? 'SET - your pair is UP next' : 'HOLD the line - wait for the ball'; cls = 'hold'; }
         else { text = `GET BACK ${dist} m - behind the dashed line!`; cls = 'back'; }
       } else if (on) {
         const role = v.r[mySlot];
         cls = role === 'hold' || role === 'shut' ? 'hold' : 'go';
         text = {
-          up: "UP! You're on the ball - make the touch",
-          hold: 'HOLD the line - cover, you could be next up',
+          up: 'UP! Go with your partner - make the touch',
+          touch: 'Ball is on you - make the touch',
+          hold: 'HOLD the line - the other pair is up',
           corner: 'CORNER! Shoot off the line at the receiver',
           shut: 'SHUT - squeeze in and stay on the line',
           line: 'GO! Move up together as a line',
@@ -354,6 +357,16 @@ function draw(v) {
     const mine = i === mySlot;
     disc(d[0], d[1], R, d[3] ? '#3b8cff' : '#2b62b0', d[2] ? (mine ? '#fff' : 'rgba(0,0,0,0.4)') : '#ff3b30', mine || !d[2] ? 3 : 2);
     if (mine) disc(d[0], d[1], R + 5, null, '#ffd23f', 2);
+    if (showPistons && v.pp.includes(i)) {
+      // small double chevron above the two players whose turn it is to go up
+      const cx = sx(d[0]), cy = sy(d[1]) - R - (mine ? 8 : 4), w = R * 0.6;
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+      ctx.globalAlpha = v.ph === 'play' ? 1 : 0.5;
+      for (const o of [0, 6]) {
+        ctx.beginPath(); ctx.moveTo(cx - w, cy - o); ctx.lineTo(cx, cy - o - w * 0.8); ctx.lineTo(cx + w, cy - o); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.max(9, R * 0.85)}px system-ui`;
     ctx.fillText(SLOTS[i], sx(d[0]), sy(d[1]) + 0.5);
     if (d[3] && (v.n[i] || mine)) {

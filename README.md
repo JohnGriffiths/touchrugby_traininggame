@@ -20,7 +20,7 @@ What the game teaches so far:
 
 The host picks the defensive pattern, and the AI defenders and the coach hint both follow it:
 
-- **Open field - Pistons** (default): one defender goes up to make the touch while the rest hold on the onside line; the toucher drops back and the next defender goes up. Alternative: **Flat line** (everyone moves up together).
+- **Open field - Pistons** (default): the middles and links work as two mid + link pairs (LL + RM, LM + RL). One pair goes up together to make the touch while the other pair and the wings hold on the onside line; after each touch the pairs swap. Small arrows mark the current pair (can be turned off). Alternative: **Flat line** (everyone moves up together).
 - **Try line - Corner / shut** (default): the defender beside the ruck on the ball side (corner) shoots off the line at the receiver; everyone else shuts - squeezes in and stays on the line. Alternative: **Hold line**.
 - **Start from**: a restart near halfway, or straight into try-line defence.
 
