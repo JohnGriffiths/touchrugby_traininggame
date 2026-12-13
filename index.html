@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f1a14">
+<title>Touch Defence Trainer</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- Home -->
+<main id="home" class="screen">
+  <div class="home-card">
+    <h1>Touch Defence Trainer</h1>
+    <p class="sub">Six defenders, one line. Tap where you want your player to go: get back onside, hold the line, move up together, make the touch.</p>
+    <label>Your name
+      <input id="name" maxlength="10" autocomplete="off" placeholder="e.g. Sam">
+    </label>
+    <div id="joinBox">
+      <label>Game code
+        <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
+      </label>
+      <button id="joinBtn" class="primary">Join game</button>
+    </div>
+    <div class="or" id="orLine">or</div>
+    <button id="hostBtn">Start a new game</button>
+    <p id="homeMsg" class="msg"></p>
+  </div>
+</main>
+
+<!-- Game -->
+<main id="game" class="screen" hidden>
+  <header>
+    <div class="touches" id="touches" aria-label="Touch count"></div>
+    <div class="score" id="score"></div>
+    <button id="menuBtn" aria-label="Menu">☰</button>
+  </header>
+  <div id="fieldWrap">
+    <canvas id="field"></canvas>
+    <div id="banner"></div>
+  </div>
+  <footer>
+    <div id="prompt">Tap a position below to play</div>
+    <div id="slots"></div>
+  </footer>
+</main>
+
+<!-- Menu / lobby panel -->
+<div id="panel" hidden>
+  <div class="panel-card">
+    <button id="closePanel" class="close" aria-label="Close">✕</button>
+    <h2>Game <span id="roomCode"></span></h2>
+    <div id="inviteBox">
+      <div id="qr"></div>
+      <p class="small">Scan to join, or open this link and enter the code:</p>
+      <p class="small"><a id="joinLink"></a></p>
+      <p id="netMsg" class="msg"></p>
+    </div>
+    <div id="hostControls">
+      <div class="row">
+        <span>Speed</span>
+        <div class="seg" id="speedSeg">
+          <button data-speed="0.5">Learn</button>
+          <button data-speed="0.75">Steady</button>
+          <button data-speed="1">Match</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="pauseBtn" class="primary">Start</button>
+        <button id="resetBtn">Reset scores</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="hints" checked> Show coach hint (where I should be)</label>
+    </div>
+    <div id="stats" class="small"></div>
+    <details class="small">
+      <summary>How to play</summary>
+      <ul>
+        <li>Blue is your team, defending the bottom try line. Red attacks down the screen.</li>
+        <li>Tap a position at the bottom to take over that defender, then tap the field to move.</li>
+        <li>After every touch, get back behind the dashed onside line (7 m, or 10 m at a tap) before the ball is played.</li>
+        <li>When the half picks the ball up: move up together and touch the ball carrier.</li>
+        <li>Touching while offside gives away a penalty and a fresh six.</li>
+        <li>Survive six touches to win the ball back.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

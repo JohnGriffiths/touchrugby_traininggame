@@ -1,1 +1,48 @@
-# touchrugby_traininggame
+# Touch Defence Trainer
+
+A phone-first, browser-based training game for (FIT) touch rugby defence.
+Up to six people each control one defender by tapping where they want the
+player to go. Empty positions are filled by AI defenders, so it also works solo.
+
+## Play
+
+1. Open the site on any device and press **Start a new game**. That device is the host.
+2. Others scan the QR code (☰ menu) or open the link and enter the 4-letter code.
+3. Everyone taps a position (LW, LL, LM, RM, RL, RW) to take over that defender.
+4. Host presses **Start**. Tap the field to move.
+
+What the game teaches so far:
+
+- After every touch, retreat behind the dashed onside line (7 m at a rollball, 10 m at a tap) before the ball is played.
+- Hold the line, then move up together once the half picks up.
+- Mark your opposite attacker and touch the ball carrier.
+- Touching while offside gives a penalty and a fresh six. Six touches wins the ball back.
+
+The dashed white ring is the "coach hint": where your player should be. Turn it off in the menu once you have the flow.
+The host can pick the speed (Learn / Steady / Match), pause, and reset scores.
+
+The host device runs the game, so keep its screen on and the tab in the foreground.
+
+## Hosting
+
+It is a static site with no build step. On GitHub: **Settings → Pages → Deploy from a branch**,
+pick the branch and `/ (root)`. The game is then at
+`https://<user>.github.io/touchrugby_traininggame/`.
+
+Multiplayer is peer-to-peer (WebRTC via [PeerJS](https://peerjs.com)). Phones connect directly
+to the host device; the free public PeerJS broker is only used to introduce them. On some
+mobile/corporate networks direct connections are blocked; being on the same Wi-Fi is the most reliable.
+
+## Develop
+
+```
+npm start        # serves on http://localhost:8080
+npm test         # headless simulation smoke test
+```
+
+- `js/sim.js` - game rules, attack AI, defensive "coach" (no DOM; runs in Node)
+- `js/main.js` - UI, drawing, input, host/client logic
+- `js/net.js` - PeerJS wrapper
+- `vendor/` - PeerJS and qrcode-generator (both MIT)
+
+To test multiplayer against your own PeerJS server, add `?peerHost=localhost&peerPort=9000` to the URL.
