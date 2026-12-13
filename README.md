@@ -26,6 +26,8 @@ The host picks the defensive pattern, and the AI defenders and the coach hint bo
 
 The pattern logic lives in `coach()` in `js/sim.js`.
 
+The host also sets how good the computer-run defenders are (**Sharp / Club / Social**). They always follow the pattern, but lower levels react later, move slower and stand slightly off their spot, so the attack finds more holes.
+
 ### Attack and the playbook
 
 The red team follows an attacking policy: drive the ball back to the middle of the field, then run one of the

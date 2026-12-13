@@ -40,6 +40,14 @@ function spread(xs, gap, lo, hi) {
   return xs;
 }
 
+// How good the computer-run defenders are. They always know the pattern, but
+// lower levels see the play later, move slower and stand a little off their spot.
+export const DEF_LEVELS = {
+  sharp: { name: 'Sharp', lag: 0, speed: 1, drift: 0 },
+  club: { name: 'Club', lag: 0.15, speed: 0.97, drift: 0.7 },
+  social: { name: 'Social', lag: 0.22, speed: 0.94, drift: 1.2 },
+};
+
 export function createGame() {
   const g = {
     t: 0, speed: 1, paused: false,
@@ -47,7 +55,7 @@ export function createGame() {
     mark: { x: 25, y: 35 }, offY: 25,
     def: SLOTS.map((slot, i) => ({
       slot, x: LANES[i], y: 25, tx: LANES[i], ty: 25, hx: LANES[i], hy: 25,
-      human: false, name: '', onside: true, role: 'set',
+      human: false, name: '', onside: true, role: 'set', hist: [], lagK: 1, driftK: 0,
       touches: 0, offs: 0, posT: 0, playT: 0,
     })),
     att: LANES.map(x => ({ x, y: 37 })),
@@ -57,6 +65,7 @@ export function createGame() {
     pattern: { ...DEFAULT_DEFENCE },                                   // defensive policy
     attack: { ...DEFAULT_ATTACK, moves: { ...DEFAULT_ATTACK.moves } }, // attacking policy
     play: null,                 // the move the attack is running this phase
+    defLevel: 'club',           // quality of the computer-run defenders (DEF_LEVELS)
     start: 'restart',           // 'restart' (tap near halfway) | 'tryline' (rollball 6 m out)
     score: { sets: 0, tries: 0, pens: 0 },
     ev: { id: 0, text: '', kind: 'info' },
@@ -79,7 +88,7 @@ export function newSet(g) {
   const f = formation(g);
   g.att.forEach((a, j) => { a.x = f[j].x; a.y = f[j].y; });
   g.def.forEach((d, i) => {
-    d.x = d.tx = LANES[i]; d.y = d.ty = g.offY; d.onside = true;
+    d.x = d.tx = LANES[i]; d.y = d.ty = g.offY; d.onside = true; d.hist.length = 0;
   });
 }
 
@@ -102,6 +111,8 @@ function beginRestart(g, mark, kind, delay) {
   }
   g.play = null;
   if (g.half >= 0) chooseMove(g);
+  // each computer defender is a bit different on every play
+  for (const d of g.def) { d.lagK = 0.4 + Math.random() * 1.2; d.driftK = Math.random() * 2 - 1; }
 }
 
 // Support shape around a focus player (index f at position fp): the others
@@ -386,9 +397,16 @@ export function step(g, realDt) {
   g.t += dt;
 
   coach(g);
+  const lv = DEF_LEVELS[g.defLevel] || DEF_LEVELS.sharp;
   for (const d of g.def) {
-    if (!d.human) { d.tx = d.hx; d.ty = d.hy; }
-    moveTo(d, d.tx, d.ty, DEF_SPEED, dt);
+    if (!d.human) {
+      // act on where the coach wanted me a moment ago, not right now
+      const lag = lv.lag * d.lagK;
+      d.hist.push([g.t, d.hx + lv.drift * d.driftK, d.hy]);
+      while (d.hist.length > 1 && d.hist[1][0] <= g.t - lag) d.hist.shift();
+      d.tx = clamp(d.hist[0][1], 0, W); d.ty = d.hist[0][2];
+    } else d.hist.length = 0;
+    moveTo(d, d.tx, d.ty, DEF_SPEED * (d.human ? 1 : lv.speed), dt);
     d.x = clamp(d.x, 0, W); d.y = clamp(d.y, -INGOAL, L);
     if (d.human) {
       d.playT += dt;
@@ -508,6 +526,6 @@ export function snapshot(g) {
     ev: [g.ev.id, g.ev.text, g.ev.kind],
     sp: g.speed, pa: g.paused ? 1 : 0,
     mv: g.play ? MOVES[g.play.id].name : '', ac: [g.attack.reset ? 1 : 0, Object.keys(g.attack.moves).filter(k => g.attack.moves[k] > 0)],
-    r: g.def.map(d => d.role), pp: pistonPair(g), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start],
+    r: g.def.map(d => d.role), pp: pistonPair(g), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start, g.defLevel],
   };
 }

@@ -4,6 +4,7 @@ import { createGame, step, snapshot, claim, setTarget } from '../js/sim.js';
 
 function run(seconds, setup) {
   const g = createGame();
+  g.defLevel = 'sharp';
   if (setup) setup(g);
   let touches = 0, lastEv = 0;
   for (let t = 0; t < seconds; t += 1 / 60) {
@@ -31,6 +32,7 @@ assert(idle.tries + idle.pens > ai.tries + ai.pens, 'an idle player hurts the de
 
 // A human who always follows the coach hint behaves like the AI.
 const g = createGame();
+g.defLevel = 'sharp';
 claim(g, 3, 'good');
 for (let t = 0; t < 600; t += 1 / 60) { setTarget(g, 3, g.def[3].hx, g.def[3].hy); step(g, 1 / 60); }
 console.log('hint-follower', g.score, snapshot(g).st[3]);
@@ -42,5 +44,10 @@ for (const open of ['pistons', 'line']) for (const tryline of ['cornershut', 'li
   console.log(open.padEnd(8), tryline.padEnd(11), start.padEnd(8), r);
   assert(r.sets + r.tries > 10, 'sets are completed');
 }
+
+// Weaker computer defenders concede more.
+const levels = ['sharp', 'club', 'social'].map(l => run(2400, g => { g.defLevel = l; }));
+console.log('levels', levels.map(r => `${r.tries}/${r.sets + r.tries} tries, ${r.pens} pens`).join(' | '));
+assert(levels[2].tries + levels[2].pens > levels[0].tries + levels[0].pens, 'social defence is weaker than sharp');
 
 console.log('ok');

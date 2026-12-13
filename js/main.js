@@ -239,6 +239,7 @@ for (const seg of cfgSegs) for (const b of seg.children) b.onclick = () => {
   const k = +seg.dataset.cfg, val = b.dataset.val;
   if (k === 0) game.pattern.open = val;
   else if (k === 1) game.pattern.tryline = val;
+  else if (k === 3) game.defLevel = val;
   else if (game.start !== val) { game.start = val; newSet(game); }
 };
 
