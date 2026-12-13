@@ -43,12 +43,14 @@ export function createGame() {
     mark: { x: 25, y: 35 }, offY: 25,
     def: SLOTS.map((slot, i) => ({
       slot, x: LANES[i], y: 25, tx: LANES[i], ty: 25, hx: LANES[i], hy: 25,
-      human: false, name: '', onside: true,
+      human: false, name: '', onside: true, role: 'set',
       touches: 0, offs: 0, posT: 0, playT: 0,
     })),
     att: LANES.map(x => ({ x, y: 37 })),
     ball: { holder: 0, to: -1, p: 0, fx: 0, fy: 0, d0: 1, x: 25, y: 35 },
     roller: 0, half: -1, halfHas: false, holdT: 0, passes: 0,
+    pattern: { open: 'pistons', tryline: 'cornershut' },
+    start: 'restart',           // 'restart' (tap near halfway) | 'tryline' (rollball 6 m out)
     score: { sets: 0, tries: 0, pens: 0 },
     ev: { id: 0, text: '', kind: 'info' },
   };
@@ -60,9 +62,12 @@ function event(g, text, kind) { g.ev = { id: g.ev.id + 1, text, kind }; }
 
 export function newSet(g) {
   g.touch = 0;
-  const mark = { x: 15 + Math.random() * 20, y: 28 + Math.random() * 7 };
+  const tl = g.start === 'tryline';
+  const mark = tl ? { x: 12 + Math.random() * 26, y: 5 + Math.random() * 2 }
+    : { x: 15 + Math.random() * 20, y: 28 + Math.random() * 7 };
   g.roller = Math.random() < 0.5 ? 2 : 3;
-  beginRestart(g, mark, 'tap', 3.5);
+  g.att.forEach((a, j) => { a.x = mark.x + (j - g.roller) * 7.5; a.y = mark.y + 2; });
+  beginRestart(g, mark, tl ? 'roll' : 'tap', 3.5);
   const f = formation(g);
   g.att.forEach((a, j) => { a.x = f[j].x; a.y = f[j].y; });
   g.def.forEach((d, i) => {
@@ -111,31 +116,71 @@ function focus(g) {
   return { i, x: g.att[i].x, y: g.att[i].y };
 }
 
-// The "coach": where each defender ideally should be. Drives the AI
-// defenders and the hint ring shown to human players.
+// Defensive patterns the host can choose between.
+export const PATTERNS = {
+  open: { pistons: 'Pistons', line: 'Flat line' },          // away from the try line
+  tryline: { cornershut: 'Corner / shut', line: 'Hold line' }, // defending on the try line
+};
+
+export function activePattern(g) {
+  return g.offY === 0 ? ['tryline', g.pattern.tryline] : ['open', g.pattern.open];
+}
+
+// The "coach": where each defender ideally should be and what their job is
+// under the selected pattern. Drives the AI defenders, and the hint ring and
+// role prompt shown to human players.
+//
+//  pistons     - one defender goes UP to make the touch while the rest HOLD on
+//                the onside line; the toucher then drops back and the next
+//                defender is already set to go up. Up, back, up, back.
+//  flat line   - everyone moves up together a few metres off the onside line.
+//  corner/shut - on the try line: the defender beside the ruck on the side the
+//                ball goes is the CORNER and shoots off the line at the
+//                receiver; everyone else SHUTs - squeezes in towards the ball
+//                and stays on the line.
+//  hold line   - on the try line: stay on the line, nearest makes the touch.
 function coach(g) {
   const f = focus(g);
+  const [zone, pat] = activePattern(g);
+  const shut = zone === 'tryline' && pat === 'cornershut';
   const order = g.att.map((_, j) => j).sort((a, b) => g.att[a].x - g.att[b].x);
   const xs = spread(g.def.map((_, i) => {
     const a = g.att[order[i]];
-    return a.x + clamp(f.x - a.x, -2, 2) * 0.5;   // shade to the inside shoulder
-  }), 3, 1, W - 1);
+    return shut
+      ? a.x + (f.x - a.x) * 0.3                    // squeeze in on the ball
+      : a.x + clamp(f.x - a.x, -2, 2) * 0.5;       // shade to the inside shoulder
+  }), shut ? 2.5 : 3, 1, W - 1);
   const lineY = g.offY === 0 ? 0 : g.offY - 0.2;
-  let nearest = -1, best = 1e9;
-  if (g.phase === 'play') {
+  const play = g.phase === 'play';
+  let nearest = -1, best = 1e9, corner = -1, cbest = 1e9;
+  if (play) {
+    const side = Math.sign(f.x - g.mark.x);
     g.def.forEach((d, i) => {
       if (!d.onside) return;
       const dd = dist(d, f);
       if (dd < best) { best = dd; nearest = i; }
+      const off = (xs[i] - g.mark.x) * side;
+      if (side && off > 0.5 && off < cbest) { cbest = off; corner = i; }
     });
+    if (corner < 0) corner = nearest;
   }
   g.def.forEach((d, i) => {
-    d.hx = xs[i];
-    if (g.phase === 'rollball' || !d.onside) { d.hy = lineY; return; }
+    d.hx = xs[i]; d.hy = lineY;
+    if (!play) { d.role = d.onside ? 'set' : 'back'; return; }
+    if (!d.onside) { d.role = 'back'; return; }
     const dd = dist(d, f);
-    if ((i === nearest && dd < 7) || dd < 3) { d.hx = f.x; d.hy = Math.max(0, f.y - 0.3); return; }
-    // move up together as a flat line, a few metres off the onside line
-    d.hy = Math.max(0, Math.min(f.y - 1.5, g.offY + 3));
+    const attack = () => { d.hx = f.x; d.hy = Math.max(0, f.y - 0.3); };
+    const cover = lead => { d.hy = Math.max(0, Math.min(lineY + lead, f.y - 1.5)); };
+    if (shut) {
+      if (!g.halfHas && (i === corner || dd < 2.5)) { d.role = 'corner'; attack(); }
+      else { d.role = 'shut'; cover(0); }
+    } else if (zone === 'open' && pat === 'pistons') {
+      if (i === nearest || dd < 2.5) { d.role = 'up'; attack(); }
+      else { d.role = 'hold'; cover(0); }
+    } else {
+      if ((i === nearest && dd < 7) || dd < 3) { d.role = 'up'; attack(); }
+      else { d.role = 'line'; cover(zone === 'open' ? 3 : 1); }
+    }
   });
 }
 
@@ -317,5 +362,6 @@ export function snapshot(g) {
     sc: [g.score.sets, g.score.tries, g.score.pens],
     ev: [g.ev.id, g.ev.text, g.ev.kind],
     sp: g.speed, pa: g.paused ? 1 : 0,
+    r: g.def.map(d => d.role), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start],
   };
 }

@@ -1,4 +1,4 @@
-import { createGame, step, snapshot, claim, release, setTarget, SLOTS, SLOT_NAMES, W, INGOAL } from './sim.js';
+import { createGame, step, snapshot, claim, release, setTarget, newSet, PATTERNS, SLOTS, SLOT_NAMES, W, INGOAL } from './sim.js';
 import { hostRoom, joinRoom, randomCode } from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -222,12 +222,19 @@ $('resetBtn').onclick = () => {
   game.def.forEach(d => { d.touches = d.offs = d.posT = d.playT = 0; });
 };
 for (const b of $('speedSeg').children) b.onclick = () => { game.speed = +b.dataset.speed; };
+const cfgSegs = [...document.querySelectorAll('.seg[data-cfg]')];
+for (const seg of cfgSegs) for (const b of seg.children) b.onclick = () => {
+  const k = +seg.dataset.cfg, val = b.dataset.val;
+  if (k === 0) game.pattern.open = val;
+  else if (k === 1) game.pattern.tryline = val;
+  else if (game.start !== val) { game.start = val; newSet(game); }
+};
 
 // ---------- HUD ----------
 const touchDots = Array.from({ length: 6 }, () => $('touches').appendChild(document.createElement('i')));
 let hudKey = '';
 function updateHud(v) {
-  const key = JSON.stringify([v.tc, v.sc, v.n, v.d.map(d => d[3]), mySlot, v.ph, v.pa, v.sp, mySlot >= 0 && v.d[mySlot][2], v.st, v.kind]);
+  const key = JSON.stringify([v.tc, v.sc, v.n, v.d.map(d => d[3]), mySlot, v.ph, v.pa, v.sp, mySlot >= 0 && v.d[mySlot][2], v.st, v.kind, mySlot >= 0 && v.r[mySlot], v.cfg]);
   if (key !== hudKey) {
     hudKey = key;
     touchDots.forEach((el, i) => el.classList.toggle('on', i < v.tc));
@@ -247,13 +254,24 @@ function updateHud(v) {
       if (v.ph === 'rollball') {
         if (on) { text = 'HOLD the line - wait for the ball'; cls = 'hold'; }
         else { text = `GET BACK ${dist} m - behind the dashed line!`; cls = 'back'; }
-      } else if (on) { text = 'GO! Move up together, shut them down'; cls = 'go'; }
+      } else if (on) {
+        const role = v.r[mySlot];
+        cls = role === 'hold' || role === 'shut' ? 'hold' : 'go';
+        text = {
+          up: "UP! You're on the ball - make the touch",
+          hold: 'HOLD the line - cover, you could be next up',
+          corner: 'CORNER! Shoot off the line at the receiver',
+          shut: 'SHUT - squeeze in and stay on the line',
+          line: 'GO! Move up together as a line',
+        }[role] || 'GO!';
+      }
       else { text = 'OFFSIDE - get back to the line first'; cls = 'back'; }
     }
     p.textContent = text; p.className = cls;
     if (role === 'host') {
       $('pauseBtn').textContent = v.pa ? (game.t > 0 ? 'Resume' : 'Start') : 'Pause';
       for (const b of $('speedSeg').children) b.classList.toggle('on', +b.dataset.speed === v.sp);
+      for (const seg of cfgSegs) for (const b of seg.children) b.classList.toggle('on', b.dataset.val === v.cfg[+seg.dataset.cfg]);
     }
     $('stats').innerHTML = mySlot < 0 ? '' :
       `You (${SLOTS[mySlot]}): <b>${v.st[mySlot][0]}</b> touches · <b>${v.st[mySlot][1]}</b> offside · ` +
@@ -292,7 +310,7 @@ function draw(v) {
   line(0, 7, W, 7);
   ctx.setLineDash([]);
   ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-  ctx.fillText('YOUR TRY LINE', sx(0) + 4, sy(0) - 2);
+  if (v.oy !== 0) ctx.fillText('YOUR TRY LINE', sx(0) + 4, sy(0) - 2);
   ctx.fillText('7 m', sx(0) + 4, sy(7) - 2);
   ctx.fillText('HALFWAY', sx(0) + 4, sy(35) - 2);
 
@@ -303,7 +321,7 @@ function draw(v) {
   line(0, v.oy, W, v.oy);
   ctx.setLineDash([]);
   ctx.fillStyle = lineCol; ctx.textAlign = 'right';
-  ctx.fillText(`ONSIDE LINE (${v.kind === 'tap' ? 10 : 7} m)`, sx(W) - 4, sy(v.oy) - 3);
+  ctx.fillText(`${v.oy === 0 ? 'ON THE TRY LINE' : `ONSIDE LINE (${v.kind === 'tap' ? 10 : 7} m)`} · ${PATTERNS[v.pat[0]][v.pat[1]].toUpperCase()}`, sx(W) - 4, sy(v.oy) - 3);
   if (v.ph === 'rollball') {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
     const mx = sx(v.mk[0]), my = sy(v.mk[1]);

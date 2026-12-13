@@ -18,6 +18,14 @@ What the game teaches so far:
 - Mark your opposite attacker and touch the ball carrier.
 - Touching while offside gives a penalty and a fresh six. Six touches wins the ball back.
 
+The host picks the defensive pattern, and the AI defenders and the coach hint both follow it:
+
+- **Open field - Pistons** (default): one defender goes up to make the touch while the rest hold on the onside line; the toucher drops back and the next defender goes up. Alternative: **Flat line** (everyone moves up together).
+- **Try line - Corner / shut** (default): the defender beside the ruck on the ball side (corner) shoots off the line at the receiver; everyone else shuts - squeezes in and stays on the line. Alternative: **Hold line**.
+- **Start from**: a restart near halfway, or straight into try-line defence.
+
+The pattern logic lives in `coach()` in `js/sim.js`.
+
 The dashed white ring is the "coach hint": where your player should be. Turn it off in the menu once you have the flow.
 The host can pick the speed (Learn / Steady / Match), pause, and reset scores.
 
