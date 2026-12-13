@@ -1,4 +1,4 @@
-import { createGame, step, snapshot, claim, release, setTarget, newSet, PATTERNS, SLOTS, SLOT_NAMES, W, INGOAL } from './sim.js';
+import { createGame, step, snapshot, claim, release, setTarget, newSet, PATTERNS, MOVES, SLOTS, SLOT_NAMES, W, INGOAL } from './sim.js';
 import { hostRoom, joinRoom, randomCode } from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -10,6 +10,7 @@ let mySlot = -1;
 let view = null;              // snapshot currently being drawn
 let showHints = true;
 let showPistons = true;
+let showCall = true;
 let myTarget = null;          // where I last tapped (instant feedback)
 let lastEvId = 0;
 let bannerTimer = 0;
@@ -224,6 +225,15 @@ $('resetBtn').onclick = () => {
   game.def.forEach(d => { d.touches = d.offs = d.posT = d.playT = 0; });
 };
 for (const b of $('speedSeg').children) b.onclick = () => { game.speed = +b.dataset.speed; };
+const moveChips = Object.keys(MOVES).filter(id => id !== 'drive').map(id => {
+  const b = document.createElement('button');
+  b.textContent = MOVES[id].name; b.title = MOVES[id].about; b.dataset.id = id;
+  b.onclick = () => { game.attack.moves[id] = game.attack.moves[id] > 0 ? 0 : 1; };
+  $('moveChips').appendChild(b);
+  return b;
+});
+$('resetMid').onchange = e => { game.attack.reset = e.target.checked; };
+$('showCall').onchange = e => { showCall = e.target.checked; };
 const cfgSegs = [...document.querySelectorAll('.seg[data-cfg]')];
 for (const seg of cfgSegs) for (const b of seg.children) b.onclick = () => {
   const k = +seg.dataset.cfg, val = b.dataset.val;
@@ -236,7 +246,7 @@ for (const seg of cfgSegs) for (const b of seg.children) b.onclick = () => {
 const touchDots = Array.from({ length: 6 }, () => $('touches').appendChild(document.createElement('i')));
 let hudKey = '';
 function updateHud(v) {
-  const key = JSON.stringify([v.tc, v.sc, v.n, v.d.map(d => d[3]), mySlot, v.ph, v.pa, v.sp, mySlot >= 0 && v.d[mySlot][2], v.st, v.kind, mySlot >= 0 && v.r[mySlot], v.cfg]);
+  const key = JSON.stringify([v.tc, v.sc, v.n, v.d.map(d => d[3]), mySlot, v.ph, v.pa, v.sp, mySlot >= 0 && v.d[mySlot][2], v.st, v.kind, mySlot >= 0 && v.r[mySlot], v.cfg, v.ac]);
   if (key !== hudKey) {
     hudKey = key;
     touchDots.forEach((el, i) => el.classList.toggle('on', i < v.tc));
@@ -275,6 +285,8 @@ function updateHud(v) {
       $('pauseBtn').textContent = v.pa ? (game.t > 0 ? 'Resume' : 'Start') : 'Pause';
       for (const b of $('speedSeg').children) b.classList.toggle('on', +b.dataset.speed === v.sp);
       for (const seg of cfgSegs) for (const b of seg.children) b.classList.toggle('on', b.dataset.val === v.cfg[+seg.dataset.cfg]);
+      for (const b of moveChips) b.classList.toggle('on', v.ac[1].includes(b.dataset.id));
+      $('resetMid').checked = !!v.ac[0];
     }
     $('stats').innerHTML = mySlot < 0 ? '' :
       `You (${SLOTS[mySlot]}): <b>${v.st[mySlot][0]}</b> touches · <b>${v.st[mySlot][1]}</b> offside · ` +
@@ -348,10 +360,20 @@ function draw(v) {
     }
   }
 
-  // attackers
+  // attackers, numbered by where they are across the field: 1 wing, 2 link, 3 middle
+  const rank = v.a.map((_, j) => j).sort((p, q) => v.a[p][0] - v.a[q][0]);
+  ctx.font = `700 ${Math.max(9, R * 0.85)}px system-ui`;
   v.a.forEach((a, j) => {
     disc(a[0], a[1], R, '#f25c54', j === v.b[2] ? '#fff' : 'rgba(0,0,0,0.4)', 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillText('123321'[rank.indexOf(j)], sx(a[0]), sy(a[1]) + 0.5);
   });
+  if (showCall && v.mv) {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = '700 12px system-ui';
+    ctx.fillStyle = 'rgba(242,92,84,0.95)';
+    ctx.fillText('ATTACK: ' + v.mv.toUpperCase(), sx(0) + 6, oy + 6 > 0 ? Math.max(6, oy + 6) : 6);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  }
   // defenders
   v.d.forEach((d, i) => {
     const mine = i === mySlot;

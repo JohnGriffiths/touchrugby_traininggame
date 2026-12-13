@@ -114,3 +114,6 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
 details li { margin-bottom: 4px; }
 .row > span { min-width: 76px; font-size: 14px; }
 #hostControls { display: flex; flex-direction: column; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.chips button { padding: 6px 10px; min-height: 36px; font-size: 13px; border-radius: 999px; opacity: 0.55; }
+.chips button.on { background: var(--red); border-color: var(--red); opacity: 1; }

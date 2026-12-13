@@ -86,6 +86,13 @@
         </div>
       </div>
       <div class="row">
+        <span>Attack runs</span>
+        <div class="chips" id="moveChips"></div>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="resetMid" checked> Attack works the ball back to the middle first</label>
+      </div>
+      <div class="row">
         <span>Start from</span>
         <div class="seg" data-cfg="2">
           <button data-val="restart">Restart</button>
@@ -103,6 +110,9 @@
     <div class="row">
       <label class="check"><input type="checkbox" id="showPistons" checked> Mark the piston pair (arrows on the two going up)</label>
     </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="showCall" checked> Show which move the attack is running</label>
+    </div>
     <div id="stats" class="small"></div>
     <details class="small">
       <summary>How to play</summary>
@@ -114,6 +124,7 @@
         <li>Touching while offside gives away a penalty and a fresh six.</li>
         <li>Survive six touches to win the ball back.</li>
         <li><b>Pistons</b> (open field): the middles and links work as two pairs (LL + RM, LM + RL). One pair goes UP together to make the touch while the other pair and the wings HOLD on the onside line. After each touch the pairs swap. Arrows mark the pair whose turn it is (faint = next up).</li>
+        <li><b>Attack</b>: the red team drives the ball back to the middle, then runs one of the moves the host has switched on (32/Rooster, 33, Wrap, Backdoor, Switch).</li>
         <li><b>Corner / shut</b> (on your try line): the defender beside the ruck on the ball side is the CORNER and shoots off the line at the receiver. Everyone else SHUTs: squeeze in towards the ball and stay on the line.</li>
       </ul>
     </details>

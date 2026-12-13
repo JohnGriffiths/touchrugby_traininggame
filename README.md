@@ -26,6 +26,16 @@ The host picks the defensive pattern, and the AI defenders and the coach hint bo
 
 The pattern logic lives in `coach()` in `js/sim.js`.
 
+### Attack and the playbook
+
+The red team follows an attacking policy: drive the ball back to the middle of the field, then run one of the
+moves the host has switched on (32 / Rooster, 33, Wrap, Backdoor, Switch). The current call is shown on the field.
+
+Moves and team policies are plain data in `js/playbook.js`, not code. A move names players relative to the ruck
+(half, first / second runner out on the play side, first player on the back side), gives each a run line
+(run straight, hit the channel between two defenders, loop round a team-mate) and lists the passes with their
+trigger (after a set time, or when a defender gets close). Adding a coach's own move means adding one entry there.
+
 The dashed white ring is the "coach hint": where your player should be. Turn it off in the menu once you have the flow.
 The host can pick the speed (Learn / Steady / Match), pause, and reset scores.
 
@@ -49,6 +59,7 @@ npm test         # headless simulation smoke test
 ```
 
 - `js/sim.js` - game rules, attack AI, defensive "coach" (no DOM; runs in Node)
+- `js/playbook.js` - attacking moves and team policies, as data
 - `js/main.js` - UI, drawing, input, host/client logic
 - `js/net.js` - PeerJS wrapper
 - `vendor/` - PeerJS and qrcode-generator (both MIT)

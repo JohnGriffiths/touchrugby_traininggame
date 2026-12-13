@@ -3,6 +3,9 @@
 // attack runs "down" the field towards it (decreasing y). x runs 0..50
 // from the defenders' left sideline to their right sideline.
 
+import { MOVES, DEFAULT_ATTACK, DEFAULT_DEFENCE } from './playbook.js';
+export { MOVES };
+
 export const W = 50;          // field width
 export const L = 70;          // try line to try line
 export const INGOAL = 5;
@@ -13,13 +16,14 @@ export const SLOT_NAMES = {
 };
 
 const LANES = [5, 13, 21, 29, 37, 45];
-const DEF_SPEED = 6.2;
-const ATT_SPEED = 5.8;
+const DEF_SPEED = 6.0;
+const ATT_SPEED = 6.6;
 const TOUCH_R = 1.2;
 const PASS_SPEED = 14;
 const ROLL_DIST = 7;          // defenders retreat 7 m at a rollball
 const TAP_DIST = 10;          // and 10 m at a tap
 const ONSIDE_TOL = 0.5;
+const REACT = 0.3;            // defenders' reaction time once the ball is played
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -48,9 +52,11 @@ export function createGame() {
     })),
     att: LANES.map(x => ({ x, y: 37 })),
     ball: { holder: 0, to: -1, p: 0, fx: 0, fy: 0, d0: 1, x: 25, y: 35 },
-    roller: 0, half: -1, halfHas: false, holdT: 0, passes: 0,
+    sincePlay: 0, roller: 0, half: -1, halfHas: false, holdT: 0, passes: 0,
     piston: 0,
-    pattern: { open: 'pistons', tryline: 'cornershut' },
+    pattern: { ...DEFAULT_DEFENCE },                                   // defensive policy
+    attack: { ...DEFAULT_ATTACK, moves: { ...DEFAULT_ATTACK.moves } }, // attacking policy
+    play: null,                 // the move the attack is running this phase
     start: 'restart',           // 'restart' (tap near halfway) | 'tryline' (rollball 6 m out)
     score: { sets: 0, tries: 0, pens: 0 },
     ev: { id: 0, text: '', kind: 'info' },
@@ -94,21 +100,111 @@ function beginRestart(g, mark, kind, delay) {
       if (d < best) { best = d; g.half = j; }
     });
   }
+  g.play = null;
+  if (g.half >= 0) chooseMove(g);
 }
 
-// Attacking shape around a focus player (index f at position fp).
+// Support shape around a focus player (index f at position fp): the others
+// fan out either side, in their current left-to-right order, and sit deeper.
 function shape(g, f, fp, depth0) {
-  const xs = spread(g.att.map((_, j) => fp.x + (j - f) * 7.5), 3, 1.5, W - 1.5);
-  // keep the focus player where they are; others fan out and back
+  const order = g.att.map((_, j) => j).sort((a, b) => (g.att[a].x - g.att[b].x) || a - b);
+  const rank = []; order.forEach((j, r) => { rank[j] = r; });
+  const xs = spread(order.map(j => fp.x + (rank[j] - rank[f]) * 7.5), 3, 1.5, W - 1.5);
   return g.att.map((_, j) => j === f
     ? { x: fp.x, y: fp.y }
-    : { x: xs[j], y: Math.min(L - 1, fp.y + depth0 + Math.abs(j - f)) });
+    : { x: xs[rank[j]], y: Math.min(L - 1, fp.y + depth0 + Math.abs(rank[j] - rank[f])) });
+}
+
+// How the attack lines up at a rollball: half behind the ruck, everyone else
+// split either side in proportion to the room there is.
+function split(g) {
+  const others = g.att.map((_, j) => j).filter(j => j !== g.roller && j !== g.half)
+    .sort((a, b) => (g.att[a].x - g.att[b].x) || a - b);
+  const n = others.length;
+  let nL = Math.round(n * g.mark.x / W);
+  if (g.mark.x > 8) nL = Math.max(1, nL);
+  if (g.mark.x < W - 8) nL = Math.min(n - 1, nL);
+  return { others, n, nL };
 }
 
 function formation(g) {
-  const f = shape(g, g.roller, g.mark, 2);
-  if (g.half >= 0) f[g.half] = { x: g.mark.x, y: g.mark.y + 0.8 };
+  const { others, n, nL } = split(g), m = g.mark, f = [];
+  f[g.roller] = { x: m.x, y: m.y };
+  if (g.half >= 0) f[g.half] = { x: m.x, y: m.y + 0.8 };
+  others.forEach((j, r) => {
+    const left = r < nL, k = left ? nL - r : r - nL + 1;       // k-th out from the ruck
+    const outside = left ? r : n - 1 - r;                        // players between me and the sideline
+    const w = 4.5 + 7.5 * (k - 1);                              // first runner is tight to the ruck
+    const x = left ? Math.max(1.5 + 3 * outside, m.x - w) : Math.min(W - 1.5 - 3 * outside, m.x + w);
+    f[j] = { x, y: Math.min(L - 1, m.y + 1.2 + 0.8 * k) };
+  });
   return f;
+}
+
+// Pick the move for this rollball from the attacking policy.
+function chooseMove(g) {
+  const P = g.attack, off = g.mark.x - W / 2, toMid = off > 0 ? -1 : 1;
+  const coin = () => (Math.random() < 0.5 ? -1 : 1);
+  const { n, nL } = split(g);
+  const count = side => (side > 0 ? n - nL : nL);
+  const ok = (m, side) => m.needs.every(r => (r[0] === 'A' ? count(side) : count(-side)) >= +r[1]);
+  const liked = Object.keys(P.moves).filter(id => P.moves[id] > 0 && MOVES[id]);
+  let id = 'drive';
+  const resetting = P.reset && Math.abs(off) > P.middle && g.touch < 5;
+  if (liked.length && !resetting) {
+    let r = Math.random() * liked.reduce((t, k) => t + P.moves[k], 0);
+    id = liked.find(k => (r -= P.moves[k]) < 0) || liked[0];
+  }
+  let m = MOVES[id];
+  let s = m.side === 'middle' ? toMid : m.side === 'open' && Math.abs(off) >= 2 ? toMid : coin();
+  if (!ok(m, s)) {
+    if (ok(m, -s)) s = -s;
+    else { id = 'drive'; m = MOVES.drive; s = ok(m, toMid) ? toMid : -toMid; }
+  }
+  g.play = { id, s, roles: null, start: [], flags: [], step: 0, t: 0, done: false };
+}
+
+// Name the players relative to the ruck once the half picks the ball up.
+function resolveRoles(g) {
+  const pl = g.play, m = g.mark;
+  const side = j => (g.att[j].x - m.x) * pl.s;
+  const rest = g.att.map((_, j) => j).filter(j => j !== g.roller && j !== g.half);
+  const A = rest.filter(j => side(j) > 0).sort((a, b) => side(a) - side(b));
+  const B = rest.filter(j => side(j) <= 0).sort((a, b) => side(b) - side(a));
+  pl.roles = { R: g.roller, H: g.half };
+  A.forEach((j, k) => { pl.roles['A' + (k + 1)] = j; });
+  B.forEach((j, k) => { pl.roles['B' + (k + 1)] = j; });
+  pl.start = g.att.map(a => a.x);
+  pl.spec = [];
+  for (const [role, spec] of Object.entries(MOVES[pl.id].runs)) if (pl.roles[role] != null) pl.spec[pl.roles[role]] = spec;
+}
+
+// Where a player on a scripted run line is heading. Returns a point for a
+// loop that is still going round, otherwise just the x to steer for.
+function lineTarget(g, pl, j, capY) {
+  const spec = pl.spec[j], a = g.att[j], s = pl.s;
+  if (spec.dx != null) return { x: pl.start[j] + s * spec.dx };
+  if (spec.gap) {
+    const rel = d => (d.x - g.mark.x) * s;
+    const P = g.def.filter(d => rel(d) > -1).sort((p, q) => rel(p) - rel(q));
+    const B = g.def.filter(d => rel(d) <= -1).sort((p, q) => rel(q) - rel(p));
+    const pick = i => (i >= 0 ? P[i] : B[-i - 1]);
+    const d1 = pick(spec.gap[0]), d2 = pick(spec.gap[1]);
+    return { x: d1 && d2 ? (d1.x + d2.x) / 2 : a.x };
+  }
+  if (spec.around) {
+    const ref = g.att[pl.roles[spec.around]];
+    if (!ref || pl.flags[j]) return { x: a.x };
+    if ((a.x - ref.x) * s >= spec.out - 1) { pl.flags[j] = true; return { x: a.x }; }
+    return { x: ref.x + s * spec.out, y: Math.max(capY, ref.y + 1.2) };
+  }
+  return { x: a.x };
+}
+
+function runLine(a, tx, fwd, speed, dt) {
+  const lat = clamp((tx - a.x) / 3, -0.9, 0.9), n = Math.hypot(lat, fwd) || 1;
+  a.x = clamp(a.x + lat / n * speed * dt, 0.5, W - 0.5);
+  a.y -= fwd / n * speed * dt;
 }
 
 // Who/where the defence should be focused on right now.
@@ -158,7 +254,8 @@ function coach(g) {
       : a.x + clamp(f.x - a.x, -2, 2) * 0.5;       // shade to the inside shoulder
   }), shut ? 2.5 : 3, 1, W - 1);
   const lineY = g.offY === 0 ? 0 : g.offY - 0.2;
-  const play = g.phase === 'play';
+  // the defence takes a moment to react to the ball being played
+  const play = g.phase === 'play' && g.sincePlay >= REACT;
   let nearest = -1, best = 1e9, corner = -1, cbest = 1e9;
   const ahead = d => d.onside && d.y <= f.y + 0.5;   // still goal-side of the ball
   let nearestAhead = -1, abest = 1e9;
@@ -194,8 +291,9 @@ function coach(g) {
         d.role = 'up';
         if (dd < 2.5 || !mate.onside || dd <= dist(mate, f)) attack();
         else d.hy = Math.max(0, f.y - 0.8);
-      } else if (dd < 3 || (i === nearestAhead && dd < 7 && pair.every(k => !ahead(g.def[k]) || dist(g.def[k], f) > dd))) {
-        // the ball has come to me and the pair can't get there first
+      } else if (dd < 3 || (i === nearestAhead && dd < 7 && f.y < lineY + 2.5)) {
+        // the ball has reached the line in my channel - holders do not cover
+        // for the pair any earlier than that
         d.role = 'touch'; attack();
       }
       else { d.role = 'hold'; cover(0); d.hx += clamp(f.x - d.hx, -4, 4) * 0.5; }   // pinch in behind the pair
@@ -306,38 +404,62 @@ export function step(g, realDt) {
     g.timer -= dt;
     const halfReady = g.half < 0 || dist(g.att[g.half], g.mark) < 1.2;
     if (g.timer <= 0 && halfReady) {
-      g.phase = 'play'; g.holdT = 0;
-      if (g.half >= 0) { b.holder = g.half; g.halfHas = true; }
+      g.phase = 'play'; g.holdT = 0; g.sincePlay = 0;
+      if (g.half >= 0) { b.holder = g.half; g.halfHas = true; resolveRoles(g); }
     }
   } else {
+    g.sincePlay += dt;
     for (const d of g.def) if (!d.onside && d.y <= g.offY + ONSIDE_TOL) d.onside = true;
 
     if (b.holder < 0) {
       b.p += dt * PASS_SPEED / b.d0;
-      if (b.p >= 1) { b.holder = b.to; b.to = -1; g.holdT = 0; }
+      if (b.p >= 1) { b.holder = b.to; b.to = -1; g.holdT = 0; if (g.play) g.play.t = 0; }
     } else {
       const c = b.holder, me = g.att[c];
+      const pl = g.play, mv = pl && MOVES[pl.id];
       g.holdT += dt;
-      if (g.halfHas) {
-        // the half must pass - they turn the ball over if touched
-        if (g.holdT > 0.25) {
-          let r = pickReceiver(g, c, -1e9);
-          if (r === g.roller || r < 0) r = c + (c < 5 ? 1 : -1) === g.roller ? (c > 0 ? c - 1 : c + 2) : c + (c < 5 ? 1 : -1);
-          pass(g, c, clamp(r, 0, 5));
-        }
-      } else {
-        carrierRun(g, c, dt);
-        if (g.holdT > 0.35 && g.passes < 3 && openness(g, me) < 3.5 && Math.random() < 4 * dt) {
-          const r = pickReceiver(g, c, 1.5);
-          if (r >= 0) pass(g, c, r);
+      // the called move: release each pass when its trigger comes up
+      if (pl && !pl.done) {
+        const st = mv.steps[pl.step], to = st && pl.roles[st.pass];
+        pl.t += dt;
+        if (!st || to == null) pl.done = true;
+        else if ((st.t != null ? pl.t >= st.t : openness(g, me) < st.pressure) && g.att[to].y >= me.y - 0.3) {
+          pass(g, c, to); pl.step++; pl.t = 0;
+        } else if (pl.t > 2.5) pl.done = true;
+      }
+      if (b.holder === c) {
+        if (g.halfHas) {
+          // the half must pass - they turn the ball over if touched
+          if ((!pl || pl.done) && g.holdT > 0.25) {
+            let r = pickReceiver(g, c, -1e9);
+            if (r === g.roller || r < 0) r = g.att.findIndex((a, j) => j !== c && j !== g.roller);
+            pass(g, c, r);
+          }
+        } else if (pl && pl.spec[c] && (!pl.done || mv.hold)) {
+          runLine(me, lineTarget(g, pl, c, me.y).x, 1, ATT_SPEED, dt);
+        } else {
+          carrierRun(g, c, dt);
+          if (!(mv && mv.hold) && g.holdT > 0.35 && g.passes < 4 && openness(g, me) < 3.5 && Math.random() < 4 * dt) {
+            const r = pickReceiver(g, c, 1.5);
+            if (r >= 0) pass(g, c, r);
+          }
         }
       }
     }
 
-    // support runners hold their shape behind the ball
-    const f = focus(g);
+    // off the ball: players in the move run their lines (staying behind the
+    // ball), everyone else holds a support shape
+    const f = focus(g), pl = g.play;
     const sh = shape(g, f.i, f, 1.5);
-    g.att.forEach((a, j) => { if (j !== f.i) moveTo(a, sh[j].x, sh[j].y, ATT_SPEED * 1.05, dt); });
+    const capY = b.holder >= 0 ? g.att[b.holder].y + 1 : b.fy + 0.3;
+    g.att.forEach((a, j) => {
+      if (j === b.holder) return;
+      if (pl && !pl.done && pl.spec[j]) {
+        const t = lineTarget(g, pl, j, capY);
+        if (t.y != null) moveTo(a, t.x, t.y, ATT_SPEED * 1.2, dt);
+        else runLine(a, t.x, a.y > capY ? 1 : -0.4, ATT_SPEED * 1.1, dt);
+      } else if (j !== f.i) moveTo(a, sh[j].x, sh[j].y, ATT_SPEED * 1.05, dt);
+    });
 
     if (b.holder >= 0) {
       const c = b.holder, me = g.att[c];
@@ -385,6 +507,7 @@ export function snapshot(g) {
     sc: [g.score.sets, g.score.tries, g.score.pens],
     ev: [g.ev.id, g.ev.text, g.ev.kind],
     sp: g.speed, pa: g.paused ? 1 : 0,
+    mv: g.play ? MOVES[g.play.id].name : '', ac: [g.attack.reset ? 1 : 0, Object.keys(g.attack.moves).filter(k => g.attack.moves[k] > 0)],
     r: g.def.map(d => d.role), pp: pistonPair(g), pat: activePattern(g), cfg: [g.pattern.open, g.pattern.tryline, g.start],
   };
 }
